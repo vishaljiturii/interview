@@ -27,15 +27,16 @@ export default function InterviewerDashboard() {
   
   // Settings State
   const [settings, setSettings] = useState({
-    name: 'Admin User',
-    email: 'admin@interview.com',
+    name: '',
+    email: '',
     antiCheat: true,
     record: false,
     notifications: true
   });
-  const [savedName, setSavedName] = useState('Admin User');
+  const [savedName, setSavedName] = useState('');
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
 
   // Notes Modal State
   const [isNotesModalOpen, setIsNotesModalOpen] = useState(false);
@@ -59,24 +60,50 @@ export default function InterviewerDashboard() {
 
   const handleSaveSettings = async () => {
     setIsSavingSettings(true);
-    localStorage.setItem('interviewSettings', JSON.stringify(settings));
-    
+    setSettingsError('');
+    setSettingsSaved(false);
+
     try {
-      await fetch('/api/settings', {
+      const profileRes = await fetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: settings.name, email: settings.email })
+      });
+      const profileData = await profileRes.json();
+      if (!profileRes.ok) {
+        throw new Error(profileData.error || 'Failed to update profile');
+      }
+
+      const prefs = {
+        antiCheat: settings.antiCheat,
+        record: settings.record,
+        notifications: settings.notifications
+      };
+      const settingsRes = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
+        body: JSON.stringify(prefs)
       });
-    } catch(e) {
-      console.error('Failed to save settings to backend:', e);
-    }
+      if (!settingsRes.ok) {
+        const errData = await settingsRes.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to save preferences');
+      }
 
-    setTimeout(() => {
-      setIsSavingSettings(false);
+      localStorage.setItem('interviewSettings', JSON.stringify(prefs));
+      setSettings(prev => ({
+        ...prev,
+        name: profileData.user.name,
+        email: profileData.user.email
+      }));
+      setSavedName(profileData.user.name);
       setSettingsSaved(true);
-      setSavedName(settings.name);
       setTimeout(() => setSettingsSaved(false), 3000);
-    }, 800);
+    } catch (e) {
+      console.error('Failed to save settings to backend:', e);
+      setSettingsError(e.message || 'Failed to save settings');
+    } finally {
+      setIsSavingSettings(false);
+    }
   };
 
   const fetchInterviews = async () => {
@@ -107,14 +134,39 @@ export default function InterviewerDashboard() {
     fetchInterviews();
     const intervalId = setInterval(fetchInterviews, 5000);
     
-    // Load settings
-    fetch('/api/settings')
+    // Load logged-in user profile from session
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then(async res => {
+        if (res.status === 401) {
+          router.push('/interviewer/login');
+          return null;
+        }
+        return res.json();
+      })
+      .then(data => {
+        if (data?.user) {
+          setSettings(prev => ({
+            ...prev,
+            name: data.user.name,
+            email: data.user.email
+          }));
+          setSavedName(data.user.name);
+        }
+      })
+      .catch(err => console.error('Failed to load user profile:', err));
+
+    // Load interview preferences only (never overwrite personal profile info)
+    fetch('/api/settings', { cache: 'no-store' })
       .then(res => res.json())
       .then(data => {
         if (data && typeof data === 'object') {
-          setSettings(prev => ({ ...prev, ...data }));
-          setSavedName(data.name || 'Admin User');
-          localStorage.setItem('interviewSettings', JSON.stringify({ ...settings, ...data }));
+          const prefs = {
+            antiCheat: typeof data.antiCheat === 'boolean' ? data.antiCheat : true,
+            record: typeof data.record === 'boolean' ? data.record : false,
+            notifications: typeof data.notifications === 'boolean' ? data.notifications : true
+          };
+          setSettings(prev => ({ ...prev, ...prefs }));
+          localStorage.setItem('interviewSettings', JSON.stringify(prefs));
         }
       })
       .catch(() => {
@@ -122,8 +174,12 @@ export default function InterviewerDashboard() {
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            setSettings(parsed);
-            setSavedName(parsed.name || 'Admin User');
+            setSettings(prev => ({
+              ...prev,
+              antiCheat: typeof parsed.antiCheat === 'boolean' ? parsed.antiCheat : prev.antiCheat,
+              record: typeof parsed.record === 'boolean' ? parsed.record : prev.record,
+              notifications: typeof parsed.notifications === 'boolean' ? parsed.notifications : prev.notifications
+            }));
           } catch (e) {
             console.error('Failed to parse settings');
           }
@@ -236,7 +292,13 @@ export default function InterviewerDashboard() {
     window.open(`/interview/${interview.roomId}?role=interviewer`, '_blank');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/me', { method: 'DELETE' });
+    } catch (e) {
+      console.error('Logout error:', e);
+    }
+    localStorage.removeItem('interviewSettings');
     router.push('/interviewer/login');
   };
 
@@ -352,7 +414,7 @@ export default function InterviewerDashboard() {
                 <div className="avatar">
                   <User size={20} color="white" />
                 </div>
-                <span>{savedName}</span>
+                <span>{savedName || 'Interviewer'}</span>
               </div>
               
               {isProfileMenuOpen && (
@@ -372,7 +434,7 @@ export default function InterviewerDashboard() {
           {activeTab === 'dashboard' && (
             <>
               <div className="welcome-banner">
-                <h1>Welcome back, {savedName.split(' ')[0]}!</h1>
+                <h1>{savedName ? `Welcome back, ${savedName.split(' ')[0]}!` : 'Welcome back!'}</h1>
                 <p>You have {pendingInterviews} interviews scheduled for today.</p>
               </div>
 
@@ -743,6 +805,12 @@ export default function InterviewerDashboard() {
                   {isSavingSettings ? 'Saving...' : settingsSaved ? <><CheckCircle2 size={18} /> Saved!</> : 'Save Changes'}
                 </button>
               </div>
+
+              {settingsError && (
+                <div style={{ marginBottom: '1.5rem', padding: '0.85rem 1rem', borderRadius: '8px', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', fontSize: '0.9rem' }}>
+                  {settingsError}
+                </div>
+              )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
                 {/* Profile Section */}

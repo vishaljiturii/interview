@@ -10,9 +10,11 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Missing email or password' }, { status: 400 });
     }
 
-    // Find user
-    const user = await prisma.user.findUnique({
-      where: { email }
+    const normalizedEmail = email.trim();
+
+    // Find user (case-insensitive so casing differences never lock a user out)
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } }
     });
 
     if (!user || user.password !== password) {
