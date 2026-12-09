@@ -1,5 +1,14 @@
 node_modules
+.next
+
 # Keep environment variables out of version control
 .env
+.env.local
+.env.*.local
+!.env.example
+
+# Legacy SQLite database files
+*.db
+*.db-journal
 
 /app/generated/prisma

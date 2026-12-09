@@ -1,0 +1,36 @@
+# Render Blueprint - deploys the Next.js app + a managed PostgreSQL database.
+# Render Dashboard -> New -> Blueprint -> select this GitHub repo.
+# You will be prompted for the LiveKit values marked `sync: false`.
+
+databases:
+  - name: interview-db
+    databaseName: interview_platform
+    user: interview
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: interview-platform
+    runtime: node
+    plan: free
+    region: singapore # must match the database region for the internal URL
+    buildCommand: npm ci && npm run build
+    # Applies pending Prisma migrations, then starts Next.js on $PORT
+    startCommand: npm run start:render
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: interview-db
+          property: connectionString
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      # Must be set before the build - Next.js bakes NEXT_PUBLIC_* into the client bundle
+      - key: NEXT_PUBLIC_LIVEKIT_URL
+        sync: false
+      # Public URL of this service, pinged every 14 min by instrumentation.js to stop free-tier sleep
+      - key: KEEP_ALIVE_URL
+        sync: false

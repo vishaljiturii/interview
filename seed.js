@@ -42,7 +42,7 @@ async function main() {
     });
   }
 
-  // Prisma createMany is supported in SQLite
+  // Batch insert into PostgreSQL
   const result = await prisma.interview.createMany({
     data: interviews
   });

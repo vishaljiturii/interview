@@ -2,11 +2,13 @@
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // "native" = your machine, "debian-openssl-3.0.x" = Render's Linux servers
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -33,4 +35,15 @@ model Interview {
   interviewer   User     @relation(fields: [interviewerId], references: [id], onDelete: Cascade)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  @@index([interviewerId])
+  @@index([status])
+}
+
+// Global platform settings (anti-cheat, recording, notifications, profile).
+// Stored in the DB instead of a JSON file because Render's disk is ephemeral.
+model Setting {
+  id        String   @id @default("global")
+  data      Json
+  updatedAt DateTime @updatedAt
 }
